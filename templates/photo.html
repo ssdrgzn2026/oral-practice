@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>照片审核器 · 杂具小栈</title>
+<link rel="stylesheet" href="/static/css/style.css">
+<link rel="stylesheet" href="/static/css/demo.css">
+<style>
+.upload-zone{ border:2px dashed #b9bde0; border-radius:12px; padding:36px 16px; text-align:center; color:#778; cursor:pointer; transition:.2s; }
+.upload-zone:hover{ border-color:var(--brand); color:var(--brand); }
+.result-grid{ display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+@media(max-width:860px){ .result-grid{ grid-template-columns:1fr; } }
+.check-item{ display:flex; gap:10px; padding:10px 12px; border:1px solid #e5e7ef; border-radius:10px; margin-bottom:8px; align-items:flex-start; }
+.check-item .badge{ flex-shrink:0; width:64px; text-align:center; border-radius:6px; font-size:12.5px; padding:3px 0; color:#fff; }
+.badge.ok{ background:var(--ok); } .badge.warn{ background:var(--hot); } .badge.bad{ background:var(--bad); }
+.check-item .ct b{ font-size:14px; } .check-item .ct p{ margin:2px 0 0; font-size:13px; color:#666; line-height:1.7; }
+.param-table{ width:100%; border-collapse:collapse; font-size:13.5px; }
+.param-table th,.param-table td{ border-bottom:1px solid #eef0f6; padding:6px 8px; text-align:left; }
+.param-table td.adj{ font-family:Consolas,monospace; color:var(--brand); font-weight:700; }
+.cmp-wrap{ position:relative; width:100%; border-radius:10px; overflow:hidden; background:#111; }
+.cmp-wrap img{ display:block; width:100%; }
+#afterImg{ position:absolute; inset:0; clip-path:inset(0 0 0 50%); }
+#cmpSlider{ position:absolute; inset:0; width:100%; opacity:0; cursor:ew-resize; }
+.cmp-line{ position:absolute; top:0; bottom:0; width:2px; background:#fff; left:50%; pointer-events:none; box-shadow:0 0 6px rgba(0,0,0,.6); }
+.cmp-tag{ position:absolute; top:8px; font-size:12px; background:rgba(0,0,0,.55); color:#fff; padding:2px 8px; border-radius:6px; pointer-events:none; }
+.score-num{ font-size:44px; font-weight:800; color:var(--brand); }
+</style>
+</head>
+<body class="demo-body">
+<div class="demo-wrap">
+    <div class="demo-head">
+        <h1>📷 照片审核器</h1>
+        <p>上传照片 → 找出曝光/对比度/白平衡/清晰度/构图问题 → 给出优化参数 → 一键生成优化后的照片（全程本机处理，照片不上传）</p>
+        <a class="backlink" href="/">← 返回杂具小栈首页</a>
+    </div>
+
+    <div class="panel" id="uploadPanel">
+        <div class="upload-zone" id="dropZone">
+            <div style="font-size:38px">🖼️</div>
+            <div>点击选择或拖入照片（JPG / PNG）</div>
+            <div style="font-size:12px;margin-top:6px">照片只在你本机浏览器里处理，不会上传到服务器</div>
+        </div>
+        <input type="file" id="fileInput" accept="image/*" style="display:none">
+    </div>
+
+    <div id="resultPanel" style="display:none">
+        <div class="panel">
+            <h2>审核结果 <span class="score-num" id="scoreNum"></span><span style="font-size:14px;color:#999"> / 100</span></h2>
+            <div class="result-grid">
+                <div>
+                    <h3 style="font-size:15px;margin:0 0 8px">各项检查</h3>
+                    <div id="checkList"></div>
+                </div>
+                <div>
+                    <h3 style="font-size:15px;margin:0 0 8px">建议优化参数</h3>
+                    <table class="param-table" id="paramTable"></table>
+                    <div class="quiz-foot">
+                        <button class="btn" id="btnOptimize">✨ 按建议参数生成优化照片</button>
+                        <button class="btn gray" id="btnReupload">换一张照片</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="panel" id="cmpPanel" style="display:none">
+            <h2>优化前后对比（拖动照片上的滑块）</h2>
+            <div class="cmp-wrap" id="cmpWrap">
+                <img id="beforeImg" alt="原图">
+                <img id="afterImg" alt="优化后">
+                <div class="cmp-line" id="cmpLine"></div>
+                <span class="cmp-tag" style="left:8px">原图</span>
+                <span class="cmp-tag" style="right:8px">优化后</span>
+                <input type="range" id="cmpSlider" min="0" max="100" value="50">
+            </div>
+            <div class="quiz-foot">
+                <a class="btn" id="btnDownload" download="优化后照片.jpg">⬇ 下载优化后照片</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<canvas id="workCv" style="display:none"></canvas>
+
+<script>
+var origImg=null, fileName='photo';
+
+/* ================= 上传 ================= */
+var dz=document.getElementById('dropZone'), fi=document.getElementById('fileInput');
+dz.onclick=function(){ fi.click(); };
+dz.ondragover=function(e){ e.preventDefault(); dz.style.borderColor='#4f46e5'; };
+dz.ondragleave=function(){ dz.style.borderColor=''; };
+dz.ondrop=function(e){ e.preventDefault(); dz.style.borderColor=''; if(e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]); };
+fi.onchange=function(){ if(fi.files[0]) loadFile(fi.files[0]); };
+document.getElementById('btnReupload').onclick=function(){
+    document.getElementById('resultPanel').style.display='none';
+    document.getElementById('uploadPanel').style.display='';
+    fi.value='';
+};
+function loadFile(f){
+    fileName=f.name||'photo';
+    var rd=new FileReader();
+    rd.onload=function(){
+        var img=new Image();
+        img.onload=function(){ origImg=img; analyze(img); };
+        img.src=rd.result;
+    };
+    rd.readAsDataURL(f);
+}
+
+/* ================= 分析 ================= */
+function analyze(img){
+    // 缩小到 240px 宽做统计
+    var s=Math.min(1, 240/img.width);
+    var w=Math.round(img.width*s), h=Math.round(img.height*s);
+    var cv=document.getElementById('workCv'); cv.width=w; cv.height=h;
+    var ctx=cv.getContext('2d'); ctx.drawImage(img,0,0,w,h);
+    var d=ctx.getImageData(0,0,w,h).data, N=w*h;
+    var lum=new Float32Array(N);
+    var sumL=0, sumR=0, sumG=0, sumB=0, clip=0, crush=0, sumSat=0;
+    for(var i=0;i<N;i++){
+        var r=d[i*4],g=d[i*4+1],b=d[i*4+2];
+        var L=0.299*r+0.587*g+0.114*b;
+        lum[i]=L; sumL+=L; sumR+=r; sumG+=g; sumB+=b;
+        if(r>250&&g>250&&b>250) clip++;
+        if(r<5&&g<5&&b<5) crush++;
+        var mx=Math.max(r,g,b), mn=Math.min(r,g,b);
+        sumSat += mx>0 ? (mx-mn)/mx : 0;
+    }
+    var meanL=sumL/N, meanR=sumR/N, meanG=sumG/N, meanB=sumB/N;
+    var varL=0;
+    for(i=0;i<N;i++) varL+=(lum[i]-meanL)*(lum[i]-meanL);
+    var stdL=Math.sqrt(varL/N);
+    // 清晰度：拉普拉斯方差（隔点采样）
+    var lapSum=0, lapSq=0, lapN=0;
+    for(var y=1;y<h-1;y++) for(var x=1;x<w-1;x++){
+        var v=4*lum[y*w+x]-lum[y*w+x-1]-lum[y*w+x+1]-lum[(y-1)*w+x]-lum[(y+1)*w+x];
+        lapSum+=v; lapSq+=v*v; lapN++;
+    }
+    var lapVar=lapSq/lapN-(lapSum/lapN)*(lapSum/lapN);
+    // 构图：显著性（与四邻均值的差）加权重心 vs 三分线交点
+    var GW=32, GH=Math.max(1,Math.round(32*h/w));
+    var sal=new Float32Array(GW*GH), salSum=0, cxW=0, cyW=0;
+    for(var gy=0;gy<GH;gy++) for(var gx=0;gx<GW;gx++){
+        var px=Math.min(w-1,Math.round((gx+0.5)*w/GW)), py=Math.min(h-1,Math.round((gy+0.5)*h/GH));
+        var c0=lum[py*w+px];
+        var nb=0,nc=0;
+        [[-3,0],[3,0],[0,-3],[0,3]].forEach(function(o){
+            var qx=px+o[0], qy=py+o[1];
+            if(qx>=0&&qx<w&&qy>=0&&qy<h){ nb+=lum[qy*w+qx]; nc++; }
+        });
+        var sv=nc?Math.abs(c0-nb/nc):0;
+        sal[gy*GW+gx]=sv; salSum+=sv; cxW+=sv*(gx+0.5)/GW; cyW+=sv*(gy+0.5)/GH;
+    }
+    var cx=salSum>0?cxW/salSum:0.5, cy=salSum>0?cyW/salSum:0.5;
+    // 最近的三分线交点
+    var best=1e9, bx=1/3, by=1/3;
+    [1/3,2/3].forEach(function(tx){ [1/3,2/3].forEach(function(ty){
+        var dd=(tx-cx)*(tx-cx)+(ty-cy)*(ty-cy); if(dd<best){best=dd;bx=tx;by=ty;}
+    });});
+    var thirdDist=Math.sqrt(best);
+
+    /* ========== 判定与建议 ========== */
+    var checks=[], P={ev:0,contrast:0,wbR:1,wbB:1,sat:0,sharp:0};
+    function add(name,level,desc){ checks.push({name:name,level:level,desc:desc}); }
+
+    // 曝光
+    if(meanL<85){ var ev1=Math.min(1.5, Math.log(115/Math.max(meanL,20))/Math.LN2);
+        P.ev=+ev1.toFixed(2);
+        add('曝光','bad','整体偏暗（平均亮度 '+meanL.toFixed(0)+'/255）。建议曝光 +'+P.ev+' EV。');
+    }else if(meanL>175){ var ev2=-Math.min(1.2, Math.log(meanL/150)/Math.LN2);
+        P.ev=+ev2.toFixed(2);
+        add('曝光','bad','整体偏亮（平均亮度 '+meanL.toFixed(0)+'/255）。建议曝光 '+P.ev+' EV。');
+    }else add('曝光','ok','整体曝光正常（平均亮度 '+meanL.toFixed(0)+'/255）。');
+    // 高光/暗部溢出
+    var clipP=clip/N*100, crushP=crush/N*100;
+    if(clipP>3){ P.contrast-=6; add('高光','warn','高光溢出 '+clipP.toFixed(1)+'%（纯白死区）。建议压低高光、对比度 -6。'); }
+    else if(crushP>3){ P.ev+=0.15; add('暗部','warn','暗部死黑 '+crushP.toFixed(1)+'%。建议适当提亮阴影（曝光再 +0.15 EV）。'); }
+    else add('高光/暗部','ok','高光溢出 '+clipP.toFixed(1)+'%，暗部死黑 '+crushP.toFixed(1)+'%，均在安全范围。');
+    // 对比度
+    if(stdL<40){ P.contrast+=18; add('对比度','warn','画面对比偏低（亮度标准差 '+stdL.toFixed(0)+'），发灰。建议对比度 +18。'); }
+    else if(stdL>72){ P.contrast-=8; add('对比度','warn','对比偏高（标准差 '+stdL.toFixed(0)+'），亮暗反差过硬。建议对比度 -8。'); }
+    else add('对比度','ok','对比度适中（标准差 '+stdL.toFixed(0)+'）。');
+    // 白平衡（灰世界假设）
+    var rbRatio=meanR/Math.max(meanB,1);
+    if(rbRatio>1.12){ P.wbB=1+Math.min(0.25,(rbRatio-1.12)); add('白平衡','warn','画面偏暖/偏黄（R/B='+rbRatio.toFixed(2)+'）。建议色温向冷调修正。'); }
+    else if(rbRatio<0.9){ P.wbR=1+Math.min(0.25,(0.9-rbRatio)); add('白平衡','warn','画面偏冷/偏蓝（R/B='+rbRatio.toFixed(2)+'）。建议色温向暖调修正。'); }
+    else add('白平衡','ok','色彩平衡正常（R/B='+rbRatio.toFixed(2)+'）。');
+    // 饱和度
+    var meanSat=sumSat/N;
+    if(meanSat<0.14){ P.sat=+((0.14-meanSat)*100).toFixed(0)+8; add('饱和度','warn','色彩偏淡（平均饱和度 '+(meanSat*100).toFixed(0)+'%）。建议饱和度 +'+P.sat+'。'); }
+    else if(meanSat>0.5){ P.sat=-8; add('饱和度','warn','色彩过浓（'+(meanSat*100).toFixed(0)+'%）。建议饱和度 -8。'); }
+    else add('饱和度','ok','色彩浓度正常（'+(meanSat*100).toFixed(0)+'%）。');
+    // 清晰度
+    if(lapVar<28){ P.sharp=25; add('清晰度','bad','画面偏软/可能糊片（边缘能量 '+lapVar.toFixed(1)+'）。建议锐化 +25，下次注意对焦与防抖。'); }
+    else if(lapVar<60){ P.sharp=10; add('清晰度','warn','锐度一般（边缘能量 '+lapVar.toFixed(1)+'）。建议锐化 +10。'); }
+    else add('清晰度','ok','画面清晰（边缘能量 '+lapVar.toFixed(1)+'）。');
+    // 构图
+    if(thirdDist<0.09) add('构图','ok','视觉重心接近三分线交点，构图均衡。');
+    else{
+        var dirH=bx>cx?'左':'右', dirV=by>cy?'上':'下';
+        add('构图','warn','视觉重心偏离三分点（偏差 '+(thirdDist*100).toFixed(0)+'%）。可尝试把主体往偏'+dirH+'偏'+dirV+'方向安排，或按建议裁剪。');
+    }
+
+    /* ========== 渲染结果 ========== */
+    var lv={ok:['✓ 良好','ok'],warn:['⚠ 注意','warn'],bad:['✗ 问题','bad']};
+    var cl=document.getElementById('checkList'); cl.innerHTML='';
+    var bads=0,warns=0;
+    checks.forEach(function(c2){
+        if(c2.level==='bad')bads++; else if(c2.level==='warn')warns++;
+        var el=document.createElement('div'); el.className='check-item';
+        el.innerHTML='<span class="badge '+lv[c2.level][1]+'">'+lv[c2.level][0]+'</span><div class="ct"><b>'+c2.name+'</b><p>'+c2.desc+'</p></div>';
+        cl.appendChild(el);
+    });
+    var score=Math.max(35, 100-bads*18-warns*7);
+    document.getElementById('scoreNum').textContent=score;
+    // 参数表
+    var rows=[
+        ['曝光（EV）', P.ev, function(v){return v>0?'+'+v:''+v;}],
+        ['对比度', P.contrast, function(v){return v>0?'+'+v:''+v;}],
+        ['白平衡·红增益', P.wbR, function(v){return '×'+v.toFixed(2);}],
+        ['白平衡·蓝增益', P.wbB, function(v){return '×'+v.toFixed(2);}],
+        ['饱和度', P.sat, function(v){return v>0?'+'+v:''+v;}],
+        ['锐化', P.sharp, function(v){return v>0?'+'+v:'+0';}]
+    ];
+    var tb=document.getElementById('paramTable');
+    tb.innerHTML='<tr><th>参数</th><th>建议调整</th><th>说明</th></tr>';
+    var descs=['整体提亮或压暗','拉大发灰或压平过硬反差','修正偏蓝（>1 增红）','修正偏黄（>1 增蓝）','色彩浓淡','边缘锐度补偿'];
+    rows.forEach(function(r,i){
+        var tr=document.createElement('tr');
+        tr.innerHTML='<td>'+r[0]+'</td><td class="adj">'+r[2](r[1])+'</td><td style="color:#888;font-size:12.5px">'+descs[i]+'</td>';
+        tb.appendChild(tr);
+    });
+    window._optParams=P;
+    document.getElementById('uploadPanel').style.display='none';
+    document.getElementById('cmpPanel').style.display='none';
+    document.getElementById('resultPanel').style.display='';
+    document.getElementById('beforeImg').src=origImg.src;
+    window.scrollTo({top:0,behavior:'smooth'});
+}
+
+/* ================= 优化渲染 ================= */
+document.getElementById('btnOptimize').onclick=function(){
+    var P=window._optParams;
+    var img=origImg;
+    var maxW=1600, s=Math.min(1, maxW/img.width);
+    var w=Math.round(img.width*s), h=Math.round(img.height*s);
+    var cv=document.getElementById('workCv'); cv.width=w; cv.height=h;
+    var ctx=cv.getContext('2d'); ctx.drawImage(img,0,0,w,h);
+    var id=ctx.getImageData(0,0,w,h), d=id.data;
+    var gain=Math.pow(2,P.ev), cf=1+P.contrast/100, sat=1+P.sat/100;
+    for(var i=0;i<d.length;i+=4){
+        var r=d[i]*P.wbR*gain, g=d[i+1]*gain, b=d[i+2]*P.wbB*gain;
+        r=(r-128)*cf+128; g=(g-128)*cf+128; b=(b-128)*cf+128;
+        if(sat!==1){ var L=0.299*r+0.587*g+0.114*b;
+            r=L+(r-L)*sat; g=L+(g-L)*sat; b=L+(b-L)*sat; }
+        d[i]=r<0?0:r>255?255:r;
+        d[i+1]=g<0?0:g>255?255:g;
+        d[i+2]=b<0?0:b>255?255:b;
+    }
+    ctx.putImageData(id,0,0);
+    // 锐化（非锐化掩模，简单 3×3）
+    if(P.sharp>0){
+        var k=P.sharp/100;
+        var src=ctx.getImageData(0,0,w,h), sd=src.data;
+        var out=ctx.createImageData(w,h), od=out.data;
+        for(var y=1;y<h-1;y++) for(var x=1;x<w-1;x++){
+            for(var ch=0;ch<3;ch++){
+                var p=(y*w+x)*4+ch;
+                var blur=(sd[p-4]+sd[p+4]+sd[p-w*4]+sd[p+w*4])/4;
+                var v=sd[p]+(sd[p]-blur)*2*k;
+                od[p]=v<0?0:v>255?255:v;
+            }
+            od[(y*w+x)*4+3]=255;
+        }
+        // 边缘拷贝
+        for(var x2=0;x2<w;x2++){ var t=x2*4, b2=((h-1)*w+x2)*4;
+            for(var c3=0;c3<4;c3++){ od[t+c3]=sd[t+c3]; od[b2+c3]=sd[b2+c3]; } }
+        for(var y2=0;y2<h;y2++){ var l2=y2*w*4, r2=(y2*w+w-1)*4;
+            for(var c4=0;c4<4;c4++){ od[l2+c4]=sd[l2+c4]; od[r2+c4]=sd[r2+c4]; } }
+        ctx.putImageData(out,0,0);
+    }
+    var url=cv.toDataURL('image/jpeg',0.92);
+    document.getElementById('afterImg').src=url;
+    document.getElementById('btnDownload').href=url;
+    document.getElementById('cmpPanel').style.display='';
+    document.getElementById('cmpPanel').scrollIntoView({behavior:'smooth'});
+};
+
+/* 对比滑块 */
+document.getElementById('cmpSlider').addEventListener('input',function(){
+    var p=this.value;
+    document.getElementById('afterImg').style.clipPath='inset(0 0 0 '+p+'%)';
+    document.getElementById('cmpLine').style.left=p+'%';
+});
+</script>
+<script src="/static/js/track.js"></script>
+</body>
+</html>
