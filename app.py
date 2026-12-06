@@ -282,6 +282,69 @@ def fitness_tts():
         return jsonify({"error": "tts unavailable"}), 502
 
 
+@app.route("/api/photo-review", methods=["POST"])
+def photo_review():
+    """照片审核器：转发到 OpenAI 兼容的视觉模型，返回审美点评 + 结构化调校参数"""
+    body = request.get_json(silent=True) or {}
+    img = body.get("image", "")
+    if not isinstance(img, str) or not img.startswith("data:image/"):
+        return jsonify({"error": "缺少图片数据"}), 400
+    if len(img) > 8_000_000:
+        return jsonify({"error": "图片过大，请压缩后重试"}), 400
+    api_key = os.environ.get("OPENAI_API_KEY", "")
+    base_url = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+    if not api_key:
+        return jsonify({"error": "未配置 OPENAI_API_KEY，AI 点评不可用"}), 500
+    model = os.environ.get("OPENAI_VL_MODEL", "Qwen/Qwen2.5-VL-72B-Instruct")
+    prompt = (
+        "你是资深摄影评委兼修图师。观察这张照片，只输出严格 JSON（不要任何其他文字、不要代码块标记）：\n"
+        '{"comment":"200字以内的中文审美点评，覆盖构图、光线、色彩、氛围，并给出最主要的改进建议",'
+        '"params":{"ev":曝光补偿(-1.5~1.5的数字),"contrast":对比度(-30~30),"sat":饱和度(-30~30),'
+        '"wb":色温(-20~20，正数=需要偏暖/照片偏蓝，负数=需要偏冷/照片偏黄),"sharp":锐化(0~30)},'
+        '"crop":"一句话构图或裁剪建议"}'
+    )
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": [
+            {"type": "text", "text": prompt},
+            {"type": "image_url", "image_url": {"url": img}},
+        ]}],
+        "max_tokens": 800,
+        "temperature": 0.3,
+    }
+    import re as _re
+    import requests as _r
+    try:
+        resp = _r.post(f"{base_url}/chat/completions",
+                       headers={"Authorization": f"Bearer {api_key}"},
+                       json=payload, timeout=120)
+        resp.raise_for_status()
+        content = resp.json()["choices"][0]["message"]["content"]
+        m = _re.search(r"\{.*\}", content, _re.S)
+        if not m:
+            return jsonify({"error": "AI 返回格式异常", "raw": content[:300]}), 502
+        data = json.loads(m.group(0))
+        p = data.get("params") or {}
+        def clamp(v, lo, hi, default=0.0):
+            try:
+                return max(lo, min(hi, float(v)))
+            except (TypeError, ValueError):
+                return default
+        return jsonify({
+            "comment": str(data.get("comment", ""))[:600],
+            "crop": str(data.get("crop", ""))[:200],
+            "params": {
+                "ev": clamp(p.get("ev"), -1.5, 1.5),
+                "contrast": clamp(p.get("contrast"), -30, 30),
+                "sat": clamp(p.get("sat"), -30, 30),
+                "wb": clamp(p.get("wb"), -20, 20),
+                "sharp": clamp(p.get("sharp"), 0, 30),
+            },
+        })
+    except _r.RequestException as e:
+        return jsonify({"error": f"AI 接口请求失败：{str(e)[:120]}"}), 502
+
+
 @app.route("/tickets")
 def tickets():
     return render_template("tickets.html")
