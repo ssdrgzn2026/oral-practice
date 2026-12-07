@@ -295,7 +295,7 @@ def photo_review():
     base_url = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
     if not api_key:
         return jsonify({"error": "未配置 OPENAI_API_KEY，AI 点评不可用"}), 500
-    model = os.environ.get("OPENAI_VL_MODEL", "Qwen/Qwen2.5-VL-72B-Instruct")
+    model = os.environ.get("OPENAI_VL_MODEL", "Qwen/Qwen3-VL-32B-Instruct")
     prompt = (
         "你是资深摄影评委兼修图师。观察这张照片，只输出严格 JSON（不要任何其他文字、不要代码块标记）：\n"
         '{"comment":"200字以内的中文审美点评，覆盖构图、光线、色彩、氛围，并给出最主要的改进建议",'
