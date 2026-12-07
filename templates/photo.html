@@ -353,17 +353,21 @@ document.getElementById('btnRegen').onclick=function(){
     var box=document.getElementById('aiBox');
     box.style.display='';
     var ld=document.getElementById('aiLoading');
-    ld.style.display=''; ld.textContent='🎨 AI 正在重绘：先看图写修图指令，再重新构图生成新照片…（约 30–60 秒）';
+    ld.style.display=''; ld.textContent='🎨 AI 正在重绘：先看图写修图指令，再重新构图生成新照片…（约 30–90 秒，请耐心等待）';
+    document.getElementById('aiResult').style.display='none';
     document.getElementById('aiError').style.display='none';
     var img=origImg, s=Math.min(1,1024/img.width);
     var w=Math.round(img.width*s), h=Math.round(img.height*s);
     var cv=document.getElementById('workCv'); cv.width=w; cv.height=h;
     cv.getContext('2d').drawImage(img,0,0,w,h);
     var dataUrl=cv.toDataURL('image/jpeg',0.85);
+    var ctrl=new AbortController();
+    var killer=setTimeout(function(){ ctrl.abort(); }, 240000);
     fetch('/api/photo-regenerate',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({image:dataUrl})})
+        body:JSON.stringify({image:dataUrl}), signal:ctrl.signal})
     .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
     .then(function(res){
+        clearTimeout(killer);
         ld.style.display='none';
         if(!res.ok) throw new Error(res.j.error||'重绘失败');
         document.getElementById('afterImg').src=res.j.image;
@@ -375,10 +379,13 @@ document.getElementById('btnRegen').onclick=function(){
         document.getElementById('aiResult').style.display='';
     })
     .catch(function(e){
+        clearTimeout(killer);
         ld.style.display='none';
         var el=document.getElementById('aiError');
         el.style.display='';
-        el.textContent='⚠ '+e.message;
+        el.textContent=(e && e.name==='AbortError')
+            ? '⚠ 等待超时（4 分钟）。服务器繁忙，请稍后重试'
+            : '⚠ '+(e && e.message ? e.message : '网络错误，请重试');
     });
 };
 </script>
