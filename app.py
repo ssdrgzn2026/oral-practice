@@ -423,6 +423,48 @@ def photo_regenerate():
         return jsonify({"error": f"AI 重绘失败：{str(e)[:150]}"}), 502
 
 
+_REMBG_SESSION = None
+
+
+def _rembg_session():
+    global _REMBG_SESSION
+    if _REMBG_SESSION is None:
+        from rembg import new_session
+        _REMBG_SESSION = new_session("u2net")
+    return _REMBG_SESSION
+
+
+@app.route("/api/matting", methods=["POST"])
+def matting():
+    """智能抠图：rembg u2net 去背景，返回透明 PNG（模型已随镜像预下载，推理在本机 CPU 完成）"""
+    import base64 as _b64
+    import io as _io
+    body = request.get_json(silent=True) or {}
+    img = body.get("image", "")
+    if not isinstance(img, str) or not img.startswith("data:image/"):
+        return jsonify({"error": "缺少图片数据"}), 400
+    if len(img) > 8_000_000:
+        return jsonify({"error": "图片过大"}), 400
+    try:
+        from PIL import Image
+        from rembg import remove
+        raw = _b64.b64decode(img.split(",", 1)[1])
+        im = Image.open(_io.BytesIO(raw)).convert("RGBA")
+        im.thumbnail((1200, 1200))  # 保护 2G 小机内存
+        out = remove(im, session=_rembg_session())
+        buf = _io.BytesIO()
+        out.save(buf, "PNG")
+        return jsonify({"image": "data:image/png;base64," + _b64.b64encode(buf.getvalue()).decode(),
+                        "w": out.width, "h": out.height})
+    except Exception as e:
+        return jsonify({"error": f"抠图失败：{str(e)[:120]}"}), 502
+
+
+@app.route("/idphoto")
+def idphoto():
+    return render_template("idphoto.html")
+
+
 @app.route("/tickets")
 def tickets():
     return render_template("tickets.html")

@@ -3,3 +3,5 @@ flask-cors>=4.0.0
 requests>=2.31.0
 gunicorn>=22.0.0
 Pillow
+rembg>=2.0.50
+onnxruntime>=1.17.0

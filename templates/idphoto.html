@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智能抠图 · 证件照｜AI 修图室</title>
+<link rel="stylesheet" href="/static/css/style.css">
+<link rel="stylesheet" href="/static/css/demo.css">
+<style>
+.module-tabs{ display:flex; gap:8px; margin-bottom:14px; }
+.module-tabs a{ padding:8px 18px; border-radius:20px; border:1px solid #cfd3e3; background:#fff; font-size:14px; text-decoration:none; color:#333; }
+.module-tabs a.cur{ background:var(--brand); color:#fff; border-color:var(--brand); }
+.upload-zone{ border:2px dashed #b9bde0; border-radius:12px; padding:30px 16px; text-align:center; color:#778; cursor:pointer; }
+.upload-zone:hover{ border-color:var(--brand); color:var(--brand); }
+.result-grid{ display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+@media(max-width:860px){ .result-grid{ grid-template-columns:1fr; } }
+.preview-box{ text-align:center; border:1px solid #e5e7ef; border-radius:10px; padding:12px; }
+.preview-box img{ max-width:100%; border-radius:6px; }
+.checker{ background:repeating-conic-gradient(#e5e7ef 0 25%, #fff 0 50%) 0 0/16px 16px; }
+.opt-row{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:10px 0; }
+.opt-row select,.opt-row input[type=color]{ padding:6px 10px; border:1px solid #cfd3e3; border-radius:8px; font-size:14px; }
+.swatch{ width:34px; height:34px; border-radius:8px; border:2px solid transparent; cursor:pointer; }
+.swatch.cur{ border-color:var(--brand); }
+</style>
+</head>
+<body class="demo-body">
+<div class="demo-wrap">
+    <div class="demo-head">
+        <h1>🪄 智能抠图 · 证件照</h1>
+        <p>上传照片 → AI 自动去背景 → 换底色 + 选规格，一键生成证件照</p>
+        <a class="backlink" href="/">← 返回杂具小栈首页</a>
+    </div>
+    <div class="panel">
+        <div class="module-tabs">
+            <a href="/photo">📷 照片诊断与 AI 优化</a>
+            <a href="/idphoto" class="cur">🪄 智能抠图 · 证件照</a>
+        </div>
+        <div class="upload-zone" id="dropZone">
+            <div style="font-size:34px">🖼️</div>
+            <div>点击选择或拖入照片（人像/主体清晰的效果最好）</div>
+            <div style="font-size:12px;margin-top:6px">抠图在服务器 CPU 上运行（u2net 模型），仅用于即时处理，不保存照片</div>
+        </div>
+        <input type="file" id="fileInput" accept="image/*" style="display:none">
+        <div id="status" style="margin-top:10px;color:#7c3aed;font-size:14px;display:none">AI 抠图中…（约 5–20 秒）</div>
+    </div>
+
+    <div class="panel" id="workPanel" style="display:none">
+        <div class="result-grid">
+            <div class="preview-box">
+                <h3 style="font-size:14px;margin:0 0 8px">抠图结果（透明背景）</h3>
+                <div class="checker" style="border-radius:6px"><img id="matteImg" alt="抠图结果"></div>
+                <div class="quiz-foot" style="justify-content:center">
+                    <a class="btn gray" id="btnDlPng" download="抠图.png">⬇ 下载透明 PNG</a>
+                </div>
+            </div>
+            <div class="preview-box">
+                <h3 style="font-size:14px;margin:0 0 8px">证件照合成</h3>
+                <div class="opt-row">
+                    底色：
+                    <span class="swatch cur" data-c="#ffffff" style="background:#fff;border-color:#ddd"></span>
+                    <span class="swatch" data-c="#438edb" style="background:#438edb"></span>
+                    <span class="swatch" data-c="#d9001b" style="background:#d9001b"></span>
+                    <input type="color" id="customColor" value="#f0f0f0" title="自定义底色">
+                </div>
+                <div class="opt-row">
+                    规格：
+                    <select id="selSpec">
+                        <option value="295x413">一寸（295×413）</option>
+                        <option value="413x579">二寸（413×579）</option>
+                        <option value="413x531">小二寸（413×531）</option>
+                        <option value="390x567">大一寸（390×567）</option>
+                        <option value="orig">保持原比例</option>
+                    </select>
+                    <button class="btn" id="btnMake">生成证件照</button>
+                </div>
+                <canvas id="idCv" style="max-width:100%;border-radius:6px;display:none"></canvas>
+                <div class="quiz-foot" style="justify-content:center">
+                    <a class="btn" id="btnDlId" download="证件照.jpg" style="display:none">⬇ 下载证件照</a>
+                </div>
+            </div>
+        </div>
+        <div class="quiz-foot">
+            <button class="btn gray" id="btnAgain">换一张照片</button>
+        </div>
+    </div>
+</div>
+<script>
+var matte=null; // {img: Image, dataUrl, w, h}
+var bgColor='#ffffff';
+var dz=document.getElementById('dropZone'), fi=document.getElementById('fileInput');
+dz.onclick=function(){ fi.click(); };
+dz.ondragover=function(e){ e.preventDefault(); };
+dz.ondrop=function(e){ e.preventDefault(); if(e.dataTransfer.files[0]) handle(e.dataTransfer.files[0]); };
+fi.onchange=function(){ if(fi.files[0]) handle(fi.files[0]); };
+document.getElementById('btnAgain').onclick=function(){
+    document.getElementById('workPanel').style.display='none';
+    fi.value='';
+};
+document.querySelectorAll('.swatch').forEach(function(s){
+    s.onclick=function(){
+        document.querySelectorAll('.swatch').forEach(function(x){x.classList.remove('cur');});
+        s.classList.add('cur'); bgColor=s.dataset.c;
+    };
+});
+document.getElementById('customColor').oninput=function(){
+    document.querySelectorAll('.swatch').forEach(function(x){x.classList.remove('cur');});
+    bgColor=this.value;
+};
+function handle(f){
+    var st=document.getElementById('status'); st.style.display='';
+    var rd=new FileReader();
+    rd.onload=function(){
+        // 先压缩到 1024
+        var img=new Image();
+        img.onload=function(){
+            var s=Math.min(1,1024/img.width);
+            var cv=document.createElement('canvas');
+            cv.width=Math.round(img.width*s); cv.height=Math.round(img.height*s);
+            cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+            fetch('/api/matting',{method:'POST',headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({image:cv.toDataURL('image/jpeg',0.9)})})
+            .then(function(r){ return r.json(); })
+            .then(function(j){
+                st.style.display='none';
+                if(j.error){ alert(j.error); return; }
+                var m=new Image();
+                m.onload=function(){
+                    matte={img:m,w:j.w,h:j.h};
+                    document.getElementById('matteImg').src=j.image;
+                    document.getElementById('btnDlPng').href=j.image;
+                    document.getElementById('workPanel').style.display='';
+                    document.getElementById('workPanel').scrollIntoView({behavior:'smooth'});
+                };
+                m.src=j.image;
+            })
+            .catch(function(){ st.style.display='none'; alert('网络错误，请重试'); });
+        };
+        img.src=rd.result;
+    };
+    rd.readAsDataURL(f);
+}
+/* 证件照合成：底色铺底，主体按 bbox 缩放到画面 85% 高、水平居中、顶部留 5% */
+document.getElementById('btnMake').onclick=function(){
+    if(!matte) return;
+    var spec=document.getElementById('selSpec').value;
+    var W,H;
+    if(spec==='orig'){ W=matte.w; H=matte.h; }
+    else{ var p=spec.split('x'); W=+p[0]; H=+p[1]; }
+    var cv=document.getElementById('idCv'); cv.width=W; cv.height=H;
+    var ctx=cv.getContext('2d');
+    ctx.fillStyle=bgColor; ctx.fillRect(0,0,W,H);
+    // 找主体 bbox
+    var tc=document.createElement('canvas'); tc.width=matte.w; tc.height=matte.h;
+    var tctx=tc.getContext('2d'); tctx.drawImage(matte.img,0,0);
+    var d=tctx.getImageData(0,0,matte.w,matte.h).data;
+    var minX=matte.w,minY=matte.h,maxX=0,maxY=0;
+    for(var y=0;y<matte.h;y++) for(var x=0;x<matte.w;x++){
+        if(d[(y*matte.w+x)*4+3]>16){
+            if(x<minX)minX=x; if(x>maxX)maxX=x;
+            if(y<minY)minY=y; if(y>maxY)maxY=y;
+        }
+    }
+    if(maxX<=minX||maxY<=minY){ alert('未检测到主体'); return; }
+    var bw=maxX-minX, bh=maxY-minY;
+    var scale=Math.min(W*0.9/bw, H*0.85/bh);
+    var dw=bw*scale, dh=bh*scale;
+    var dx=(W-dw)/2, dy=H*0.05;
+    ctx.drawImage(matte.img, minX,minY,bw,bh, dx,dy,dw,dh);
+    cv.style.display='block';
+    var a=document.getElementById('btnDlId');
+    a.href=cv.toDataURL('image/jpeg',0.95);
+    a.style.display='';
+};
+</script>
+<script src="/static/js/track.js"></script>
+</body>
+</html>

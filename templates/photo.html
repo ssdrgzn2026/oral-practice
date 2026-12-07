@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>照片审核器 · 杂具小栈</title>
+<title>AI 修图室 · 杂具小栈</title>
 <link rel="stylesheet" href="/static/css/style.css">
 <link rel="stylesheet" href="/static/css/demo.css">
 <style>
@@ -30,9 +30,16 @@
 <body class="demo-body">
 <div class="demo-wrap">
     <div class="demo-head">
-        <h1>📷 照片审核器</h1>
-        <p>上传照片 → 找出曝光/对比度/白平衡/清晰度/构图问题 → 给出优化参数 → 一键生成优化后的照片（全程本机处理，照片不上传）</p>
+        <h1>🎨 AI 修图室</h1>
+        <p>照片诊断评分 → 优化参数建议 → AI 审美点评与重绘，一键生成优化后的照片（本机处理，照片不上传）</p>
         <a class="backlink" href="/">← 返回杂具小栈首页</a>
+    </div>
+
+    <div class="panel">
+        <div class="module-tabs" style="display:flex;gap:8px;margin-bottom:14px">
+            <a href="/photo" style="padding:8px 18px;border-radius:20px;background:var(--brand);color:#fff;font-size:14px;text-decoration:none">📷 照片诊断与 AI 优化</a>
+            <a href="/idphoto" style="padding:8px 18px;border-radius:20px;border:1px solid #cfd3e3;background:#fff;font-size:14px;text-decoration:none;color:#333">🪄 智能抠图 · 证件照</a>
+        </div>
     </div>
 
     <div class="panel" id="uploadPanel">

@@ -19,8 +19,11 @@ RUN pip install --no-cache-dir -i https://mirrors.aliyun.com/pypi/simple/ -r req
 # 复制应用代码
 COPY . .
 
+# 预下载 rembg 抠图模型（u2net，约 176MB，避免首次请求时在线下载）
+RUN python -c "from rembg import new_session; new_session('u2net')"
+
 # 暴露端口
 EXPOSE 5000
 
-# 使用 gunicorn 启动生产服务
-CMD ["gunicorn", "-w", "2", "-b", "0.0.0.0:5000", "--timeout", "60", "app:app"]
+# 使用 gunicorn 启动生产服务（AI 接口耗时长，timeout 放宽到 300 秒）
+CMD ["gunicorn", "-w", "2", "-b", "0.0.0.0:5000", "--timeout", "300", "app:app"]
