@@ -345,6 +345,66 @@ def photo_review():
         return jsonify({"error": f"AI 接口请求失败：{str(e)[:120]}"}), 502
 
 
+@app.route("/api/photo-regenerate", methods=["POST"])
+def photo_regenerate():
+    """AI 重绘：视觉模型先看照片写编辑指令，再用图像编辑模型在保留内容的前提下重新构图/布光/调色"""
+    body = request.get_json(silent=True) or {}
+    img = body.get("image", "")
+    if not isinstance(img, str) or not img.startswith("data:image/"):
+        return jsonify({"error": "缺少图片数据"}), 400
+    if len(img) > 8_000_000:
+        return jsonify({"error": "图片过大"}), 400
+    api_key = os.environ.get("OPENAI_API_KEY", "")
+    base_url = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+    if not api_key:
+        return jsonify({"error": "未配置 OPENAI_API_KEY"}), 500
+    import requests as _r
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    try:
+        # 第一步：视觉模型写编辑指令
+        vl_model = os.environ.get("OPENAI_VL_MODEL", "Qwen/Qwen3-VL-32B-Instruct")
+        vl_prompt = (
+            "你是资深摄影师。观察这张照片，写一段给图像编辑模型的中文修图指令（100 字以内，只输出指令本身）："
+            "在严格保持画面主体、人物、物体不变的前提下，说明如何改善构图（如按三分法调整主体位置、裁掉杂乱边缘）、"
+            "光线（提亮/柔化/方向感）、色彩（白平衡、饱和度、色调氛围）。"
+        )
+        vl_resp = _r.post(f"{base_url}/chat/completions", headers=headers, json={
+            "model": vl_model,
+            "messages": [{"role": "user", "content": [
+                {"type": "text", "text": vl_prompt},
+                {"type": "image_url", "image_url": {"url": img}},
+            ]}],
+            "max_tokens": 300, "temperature": 0.5,
+        }, timeout=120)
+        vl_resp.raise_for_status()
+        edit_prompt = vl_resp.json()["choices"][0]["message"]["content"].strip()
+        edit_prompt += " 保持照片真实感，不要变成绘画风格。"
+
+        # 第二步：图像编辑模型重绘
+        edit_model = os.environ.get("OPENAI_IMGEDIT_MODEL", "Qwen/Qwen-Image-Edit-2509")
+        payload = {"model": edit_model, "image": img, "prompt": edit_prompt}
+        gen = _r.post(f"{base_url}/images/generations", headers=headers,
+                      json=payload, timeout=240)
+        if gen.status_code != 200:  # 某些部署需要显式尺寸
+            payload["size"] = "1024x1024"
+            gen = _r.post(f"{base_url}/images/generations", headers=headers,
+                          json=payload, timeout=240)
+        gen.raise_for_status()
+        url = gen.json().get("data", [{}])[0].get("url") or gen.json().get("images", [{}])[0].get("url")
+        if not url:
+            return jsonify({"error": "生成接口未返回图片"}), 502
+
+        # 第三步：下载结果转 base64（临时 URL 会过期，且避免前端跨域问题）
+        dl = _r.get(url, timeout=60)
+        dl.raise_for_status()
+        import base64 as _b64
+        mime = dl.headers.get("Content-Type", "image/jpeg")
+        data_url = f"data:{mime};base64," + _b64.b64encode(dl.content).decode()
+        return jsonify({"prompt": edit_prompt, "image": data_url})
+    except _r.RequestException as e:
+        return jsonify({"error": f"AI 重绘失败：{str(e)[:150]}"}), 502
+
+
 @app.route("/tickets")
 def tickets():
     return render_template("tickets.html")

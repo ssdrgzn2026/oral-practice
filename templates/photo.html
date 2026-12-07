@@ -68,6 +68,7 @@
                             <div style="font-size:13px;color:#666" id="aiParams"></div>
                             <div class="quiz-foot" style="margin-top:8px">
                                 <button class="btn" id="btnAIOpt" style="background:#7c3aed">✨ 按 AI 参数生成优化照片</button>
+                                <button class="btn" id="btnRegen" style="background:#c026d3">🎨 AI 重绘优化（保留内容，重新构图）</button>
                             </div>
                         </div>
                         <div id="aiError" style="display:none;color:var(--bad);font-size:13.5px"></div>
@@ -345,6 +346,40 @@ document.getElementById('btnAI').onclick=function(){
 };
 document.getElementById('btnAIOpt').onclick=function(){
     if(aiParams) doOptimize(aiParams);
+};
+
+/* ================= AI 重绘（图像编辑模型，保留内容重新构图） ================= */
+document.getElementById('btnRegen').onclick=function(){
+    var box=document.getElementById('aiBox');
+    box.style.display='';
+    var ld=document.getElementById('aiLoading');
+    ld.style.display=''; ld.textContent='🎨 AI 正在重绘：先看图写修图指令，再重新构图生成新照片…（约 30–60 秒）';
+    document.getElementById('aiError').style.display='none';
+    var img=origImg, s=Math.min(1,1024/img.width);
+    var w=Math.round(img.width*s), h=Math.round(img.height*s);
+    var cv=document.getElementById('workCv'); cv.width=w; cv.height=h;
+    cv.getContext('2d').drawImage(img,0,0,w,h);
+    var dataUrl=cv.toDataURL('image/jpeg',0.85);
+    fetch('/api/photo-regenerate',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({image:dataUrl})})
+    .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
+    .then(function(res){
+        ld.style.display='none';
+        if(!res.ok) throw new Error(res.j.error||'重绘失败');
+        document.getElementById('afterImg').src=res.j.image;
+        document.getElementById('btnDownload').href=res.j.image;
+        document.getElementById('cmpPanel').style.display='';
+        document.getElementById('cmpPanel').scrollIntoView({behavior:'smooth'});
+        var el=document.getElementById('aiCrop');
+        el.textContent='🎨 重绘指令：'+res.j.prompt;
+        document.getElementById('aiResult').style.display='';
+    })
+    .catch(function(e){
+        ld.style.display='none';
+        var el=document.getElementById('aiError');
+        el.style.display='';
+        el.textContent='⚠ '+e.message;
+    });
 };
 </script>
 <script src="/static/js/track.js"></script>
