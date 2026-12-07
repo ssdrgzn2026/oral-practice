@@ -19,9 +19,6 @@ RUN pip install --no-cache-dir -i https://mirrors.aliyun.com/pypi/simple/ -r req
 # 复制应用代码
 COPY . .
 
-# 预下载 rembg 抠图模型（u2net，约 176MB，避免首次请求时在线下载）
-RUN python -c "from rembg import new_session; new_session('u2net')"
-
 # 暴露端口
 EXPOSE 5000
 

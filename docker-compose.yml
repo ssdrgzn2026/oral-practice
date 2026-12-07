@@ -22,6 +22,7 @@ services:
       - ./stats:/app/stats
       - ./downloads:/app/downloads
       - ./reminder-data:/app/reminder-data
+      - ./rembg-models:/root/.u2net
 
   mischub-oral:
     build:
