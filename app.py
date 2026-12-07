@@ -398,7 +398,15 @@ def photo_regenerate():
         dl = _r.get(url, timeout=60)
         dl.raise_for_status()
         import base64 as _b64
-        mime = dl.headers.get("Content-Type", "image/jpeg")
+        mime = dl.headers.get("Content-Type", "")
+        if not mime.startswith("image/"):
+            head = dl.content[:4]
+            if head[:3] == b"\xff\xd8\xff":
+                mime = "image/jpeg"
+            elif head == b"\x89PNG":
+                mime = "image/png"
+            else:
+                mime = "image/jpeg"
         data_url = f"data:{mime};base64," + _b64.b64encode(dl.content).decode()
         return jsonify({"prompt": edit_prompt, "image": data_url})
     except _r.RequestException as e:
