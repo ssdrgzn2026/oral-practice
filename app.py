@@ -364,9 +364,10 @@ def photo_regenerate():
         # 第一步：视觉模型写编辑指令
         vl_model = os.environ.get("OPENAI_VL_MODEL", "Qwen/Qwen3-VL-32B-Instruct")
         vl_prompt = (
-            "你是资深摄影师。观察这张照片，写一段给图像编辑模型的中文修图指令（100 字以内，只输出指令本身）："
-            "在严格保持画面主体、人物、物体不变的前提下，说明如何改善构图（如按三分法调整主体位置、裁掉杂乱边缘）、"
-            "光线（提亮/柔化/方向感）、色彩（白平衡、饱和度、色调氛围）。"
+            "你是资深摄影师。观察这张照片，写一段给图像编辑模型的中文修图指令（100 字以内，只输出指令本身），"
+            "要求保守克制：严格保持画面主体、人物、物体和取景范围不变，保持原图的宽高比与明暗基调；"
+            "曝光只允许微调（不要大幅提亮或压暗），构图只做小幅优化（如轻微三分法调整），"
+            "重点放在色彩质感、白平衡和氛围的改善上。"
         )
         vl_resp = _r.post(f"{base_url}/chat/completions", headers=headers, json={
             "model": vl_model,
@@ -378,11 +379,20 @@ def photo_regenerate():
         }, timeout=120)
         vl_resp.raise_for_status()
         edit_prompt = vl_resp.json()["choices"][0]["message"]["content"].strip()
-        edit_prompt += " 保持照片真实感，不要变成绘画风格。"
+        edit_prompt += (" 重要约束：保持照片真实感，不要变成绘画风格；保持原图的宽高比、取景范围和明暗基调，"
+                        "不要大幅裁剪，不要过度提亮，不要过曝。")
 
-        # 第二步：图像编辑模型重绘
+        # 第二步：图像编辑模型重绘（按原图宽高比，32 对齐）
         edit_model = os.environ.get("OPENAI_IMGEDIT_MODEL", "Qwen/Qwen-Image-Edit-2509")
         payload = {"model": edit_model, "image": img, "prompt": edit_prompt}
+        try:
+            bw, bh = int(body.get("w", 0)), int(body.get("h", 0))
+            if bw > 0 and bh > 0:
+                qw = max(256, min(1328, round(bw / 32) * 32))
+                qh = max(256, min(1328, round(bh / 32) * 32))
+                payload["size"] = f"{qw}x{qh}"
+        except (TypeError, ValueError):
+            pass
         gen = _r.post(f"{base_url}/images/generations", headers=headers,
                       json=payload, timeout=240)
         if gen.status_code != 200:  # 某些部署需要显式尺寸

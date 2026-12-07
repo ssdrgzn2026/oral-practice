@@ -364,7 +364,7 @@ document.getElementById('btnRegen').onclick=function(){
     var ctrl=new AbortController();
     var killer=setTimeout(function(){ ctrl.abort(); }, 240000);
     fetch('/api/photo-regenerate',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({image:dataUrl}), signal:ctrl.signal})
+        body:JSON.stringify({image:dataUrl, w:w, h:h}), signal:ctrl.signal})
     .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
     .then(function(res){
         clearTimeout(killer);
